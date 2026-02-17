@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wheels on the Bus - Hanuma's Ride!</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      overflow: hidden;
+      background: #87CEEB;
+      font-family: 'Comic Sans MS', 'Chalkboard SE', cursive;
+      user-select: none;
+    }
+    canvas { display: block; }
+    #startScreen {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: linear-gradient(180deg, #FF6B35 0%, #FFD700 50%, #87CEEB 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 100; transition: opacity 0.8s;
+    }
+    #startScreen h1 {
+      font-size: 52px; color: #fff; text-shadow: 3px 3px 6px rgba(0,0,0,0.4);
+      margin-bottom: 10px; animation: bounce 1s infinite alternate;
+    }
+    #startScreen h2 {
+      font-size: 28px; color: #FFD700; text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+      margin-bottom: 40px;
+    }
+    #startBtn {
+      font-family: inherit; font-size: 32px; padding: 18px 60px;
+      background: #FF4500; color: #fff; border: 4px solid #FFD700;
+      border-radius: 50px; cursor: pointer; text-shadow: 1px 1px 3px rgba(0,0,0,0.3);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3); transition: transform 0.2s;
+    }
+    #startBtn:hover { transform: scale(1.1); background: #FF6347; }
+    @keyframes bounce {
+      from { transform: translateY(0); }
+      to { transform: translateY(-15px); }
+    }
+    #hud {
+      position: fixed; top: 15px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.5); color: #FFD700; padding: 8px 30px;
+      border-radius: 25px; font-size: 22px; z-index: 10;
+      backdrop-filter: blur(5px);
+    }
+    #controls {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 15px; z-index: 10;
+    }
+    .ctrl-btn {
+      font-family: inherit; font-size: 20px; padding: 12px 24px;
+      background: rgba(255,69,0,0.85); color: #fff; border: 3px solid #FFD700;
+      border-radius: 15px; cursor: pointer; backdrop-filter: blur(5px);
+      transition: transform 0.15s;
+    }
+    .ctrl-btn:hover { transform: scale(1.08); }
+    .ctrl-btn:active { transform: scale(0.95); }
+    #muteBtn {
+      position: fixed; top: 15px; right: 20px; font-size: 26px;
+      background: rgba(0,0,0,0.4); color: #fff; border: none;
+      border-radius: 50%; width: 50px; height: 50px; cursor: pointer; z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="startScreen">
+    <h1>🚌 Wheels on the Bus 🚌</h1>
+    <h2>Hanuma's Big Ride Around Town!</h2>
+    <button id="startBtn" onclick="startGame()">🎵 Start Ride! 🎵</button>
+  </div>
+  <div id="hud" style="display:none">
+    <span id="scoreText">⭐ Stars: 0</span>
+  </div>
+  <button id="muteBtn" style="display:none" onclick="toggleMute()">🔊</button>
+  <div id="controls" style="display:none">
+    <button class="ctrl-btn" id="honkBtn" onclick="honkHorn()">📯 Honk!</button>
+    <button class="ctrl-btn" id="waveBtn" onclick="hanumaWave()">👋 Wave</button>
+    <button class="ctrl-btn" id="speedBtn" onclick="toggleSpeed()">🏃 Speed Up!</button>
+  </div>
+  <canvas id="gameCanvas"></canvas>
+
+  <script>
+// ======================== GAME ENGINE ========================
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ======================== GAME STATE ========================
+let gameStarted = false;
+let score = 0;
+let busX = -300, busY;
+let busSpeed = 2.5;
+let fastMode = false;
+let hanumaOnBus = false;
+let hanumaX, hanumaY;
+let hanumaWalking = true;
+let waving = false;
+let waveTimer = 0;
+let honking = false;
+let honkTimer = 0;
+let worldOffset = 0;
+let cloudOffset = 0;
+let phase = 'hanuma-walk'; // hanuma-walk, boarding, riding
+let animFrame = 0;
+let sparkles = [];
+let stars = [];
+let muted = false;
+let busWheelAngle = 0;
+let breathCycle = 0;
+let capeWave = 0;
+
+// Town buildings
+const buildings = [];
+const trees = [];
+const townObjects = [];
+
+function initWorld() {
+  busY = H * 0.78;
+  hanumaX = W * 0.15;
+  hanumaY = H * 0.75;
+
+  // Generate town buildings
+  buildings.length = 0;
+  for (let i = 0; i < 30; i++) {
+    buildings.push({
+      x: i * 350 + Math.random() * 100,
+      w: 80 + Math.random() * 100,
+      h: 100 + Math.random() * 150,
+      color: ['#E74C3C','#3498DB','#2ECC71','#F39C12','#9B59B6','#1ABC9C','#E67E22','#EC407A'][Math.floor(Math.random()*8)],
+      windows: 2 + Math.floor(Math.random()*3),
+      floors: 2 + Math.floor(Math.random()*3),
+      roofType: Math.floor(Math.random()*3)
+    });
+  }
+  // Trees
+  trees.length = 0;
+  for (let i = 0; i < 40; i++) {
+    trees.push({
+      x: i * 260 + Math.random() * 120,
+      size: 25 + Math.random() * 25,
+      type: Math.floor(Math.random()*3)
+    });
+  }
+  // Stars to collect
+  stars.length = 0;
+  for (let i = 0; i < 50; i++) {
+    stars.push({
+      x: 800 + i * 400 + Math.random() * 200,
+      y: H * 0.3 + Math.random() * (H * 0.25),
+      collected: false,
+      bobPhase: Math.random() * Math.PI * 2
+    });
+  }
+}
+
+// ======================== AUDIO ENGINE ========================
+let audioCtx = null;
+let masterGain = null;
+let melodyPlaying = false;
+let currentVerse = 0;
+let singing = false;
+let speechVoice = null;
+
+// All verses of "Wheels on the Bus"
+const ALL_VERSES = [
+  {
+    label: '🚌 Verse 1 — The Wheels',
+    action: 'wheels go round',
+    lines: [
+      'The wheels on the bus go',
+      'Round and round',
+      'Round and round',
+      'Round and round',
+      'The wheels on the bus go',
+      'Round and round',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '🚪 Verse 2 — The Doors',
+    action: 'doors open and shut',
+    lines: [
+      'The doors on the bus go',
+      'Open and shut',
+      'Open and shut',
+      'Open and shut',
+      'The doors on the bus go',
+      'Open and shut',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '💨 Verse 3 — The Wipers',
+    action: 'wipers go swish',
+    lines: [
+      'The wipers on the bus go',
+      'Swish swish swish',
+      'Swish swish swish',
+      'Swish swish swish',
+      'The wipers on the bus go',
+      'Swish swish swish',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '📯 Verse 4 — The Horn',
+    action: 'horn goes beep',
+    lines: [
+      'The horn on the bus goes',
+      'Beep beep beep',
+      'Beep beep beep',
+      'Beep beep beep',
+      'The horn on the bus goes',
+      'Beep beep beep',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '🧍 Verse 5 — The People',
+    action: 'people bounce up and down',
+    lines: [
+      'The people on the bus go',
+      'Up and down',
+      'Up and down',
+      'Up and down',
+      'The people on the bus go',
+      'Up and down',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '👶 Verse 6 — The Babies',
+    action: 'babies go wah wah',
+    lines: [
+      'The babies on the bus go',
+      'Wah wah wah',
+      'Wah wah wah',
+      'Wah wah wah',
+      'The babies on the bus go',
+      'Wah wah wah',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '🤫 Verse 7 — The Mommies',
+    action: 'mommies say shh',
+    lines: [
+      'The mommies on the bus go',
+      'Shh shh shh',
+      'Shh shh shh',
+      'Shh shh shh',
+      'The mommies on the bus go',
+      'Shh shh shh',
+      'All through the town!'
+    ]
+  },
+  {
+    label: '💪 Verse 8 — Hanuma!',
+    action: 'Hanuma rides along',
+    lines: [
+      'Hanuma on the bus goes',
+      'Jai jai jai',
+      'Jai jai jai',
+      'Jai jai jai',
+      'Hanuma on the bus goes',
+      'Jai jai jai',
+      'All through the town!'
+    ]
+  }
+];
+
+// Melody notes for one verse (maps to the 7 lyric lines)
+// Each sub-array is the notes for that lyric line
+const VERSE_MELODY = [
+  // Line 0: "The wheels on the bus go" (6 notes)
+  [{f:262,d:0.38},{f:262,d:0.38},{f:262,d:0.38},{f:330,d:0.38},{f:392,d:0.38},{f:392,d:0.38}],
+  // Line 1: "Round and round" (3 notes)
+  [{f:440,d:0.38},{f:392,d:0.38},{f:349,d:0.7}],
+  // Line 2: "Round and round" (3 notes)
+  [{f:330,d:0.38},{f:294,d:0.38},{f:262,d:0.7}],
+  // Line 3: "Round and round" (3 notes)
+  [{f:294,d:0.38},{f:330,d:0.38},{f:349,d:0.7}],
+  // Line 4: "The wheels on the bus go" (6 notes)
+  [{f:262,d:0.38},{f:262,d:0.38},{f:262,d:0.38},{f:330,d:0.38},{f:392,d:0.38},{f:392,d:0.38}],
+  // Line 5: "Round and round" (3 notes)
+  [{f:440,d:0.38},{f:392,d:0.38},{f:349,d:0.7}],
+  // Line 6: "All through the town!" (4 notes)
+  [{f:330,d:0.38},{f:294,d:0.38},{f:262,d:0.9},{f:0,d:0.5}]
+];
+
+function getLineDuration(lineIdx) {
+  return VERSE_MELODY[lineIdx].reduce((s, n) => s + n.d, 0);
+}
+function getVerseDuration() {
+  return VERSE_MELODY.reduce((s, line) => s + line.reduce((s2, n) => s2 + n.d, 0), 0);
+}
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.35;
+  masterGain.connect(audioCtx.destination);
+  // Pre-load speech voice
+  if ('speechSynthesis' in window) {
+    speechSynthesis.getVoices();
+    speechSynthesis.onvoiceschanged = () => {
+      const voices = speechSynthesis.getVoices();
+      // Prefer a female or child-like English voice
+      speechVoice = voices.find(v => v.name.includes('Samantha')) ||
+                    voices.find(v => v.name.includes('Karen')) ||
+                    voices.find(v => v.name.includes('Victoria')) ||
+                    voices.find(v => v.lang.startsWith('en') && v.localService) ||
+                    voices[0];
+    };
+  }
+}
+
+function singLine(text, duration) {
+  if (muted || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  if (speechVoice) utter.voice = speechVoice;
+  utter.rate = Math.max(0.6, Math.min(1.8, (text.split(' ').length / duration) * 0.45));
+  utter.pitch = 1.4;
+  utter.volume = 0.9;
+  utter.lang = 'en-US';
+  speechSynthesis.speak(utter);
+}
+
+function playMelodyLoop() {
+  if (!audioCtx || melodyPlaying) return;
+  melodyPlaying = true;
+
+  function playVerse() {
+    if (!melodyPlaying || !gameStarted) return;
+    const verse = ALL_VERSES[currentVerse % ALL_VERSES.length];
+    let verseTime = audioCtx.currentTime + 0.1;
+    const verseStartTime = verseTime;
+
+    // Play melody and schedule lyrics for each line
+    let lineDelay = 0;
+    VERSE_MELODY.forEach((lineNotes, lineIdx) => {
+      const lineDur = lineNotes.reduce((s, n) => s + n.d, 0);
+      const currentLineDelay = lineDelay;
+
+      // Schedule notes for this line
+      let noteTime = verseTime;
+      lineNotes.forEach(note => {
+        if (note.f > 0) {
+          // Main voice - warm triangle
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = note.f;
+          gain.gain.setValueAtTime(0.25, noteTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, noteTime + note.d * 0.88);
+          osc.connect(gain); gain.connect(masterGain);
+          osc.start(noteTime); osc.stop(noteTime + note.d);
+
+          // High harmony
+          const osc2 = audioCtx.createOscillator();
+          const gain2 = audioCtx.createGain();
+          osc2.type = 'sine';
+          osc2.frequency.value = note.f * 2;
+          gain2.gain.setValueAtTime(0.06, noteTime);
+          gain2.gain.exponentialRampToValueAtTime(0.01, noteTime + note.d * 0.8);
+          osc2.connect(gain2); gain2.connect(masterGain);
+          osc2.start(noteTime); osc2.stop(noteTime + note.d);
+
+          // Bass
+          const osc3 = audioCtx.createOscillator();
+          const gain3 = audioCtx.createGain();
+          osc3.type = 'sine';
+          osc3.frequency.value = note.f / 2;
+          gain3.gain.setValueAtTime(0.1, noteTime);
+          gain3.gain.exponentialRampToValueAtTime(0.01, noteTime + note.d * 0.85);
+          osc3.connect(gain3); gain3.connect(masterGain);
+          osc3.start(noteTime); osc3.stop(noteTime + note.d);
+        }
+        noteTime += note.d;
+      });
+      verseTime = noteTime;
+
+      // Schedule lyrics + singing for this line
+      const delay = currentLineDelay * 1000;
+      setTimeout(() => {
+        if (!gameStarted) return;
+        const lyricText = verse.lines[lineIdx];
+        // Sing the line with speech synthesis
+        singLine(lyricText, lineDur);
+      }, delay);
+
+      lineDelay += lineDur;
+    });
+
+    // After verse finishes, pause briefly then play next verse
+    const verseDur = getVerseDuration();
+    const pauseBetweenVerses = 1.5;
+    setTimeout(() => {
+      currentVerse++;
+      setTimeout(() => {
+        playVerse();
+      }, pauseBetweenVerses * 1000);
+    }, verseDur * 1000);
+  }
+
+  playVerse();
+}
+
+function playHonk() {
+  if (!audioCtx || muted) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'square';
+  osc.frequency.value = 250;
+  osc.frequency.setValueAtTime(250, audioCtx.currentTime);
+  osc.frequency.linearRampToValueAtTime(200, audioCtx.currentTime + 0.3);
+  gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.4);
+}
+
+function playStarSound() {
+  if (!audioCtx || muted) return;
+  [523, 659, 784].forEach((f, i) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.15, audioCtx.currentTime + i * 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + i * 0.08 + 0.2);
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start(audioCtx.currentTime + i * 0.08);
+    osc.stop(audioCtx.currentTime + i * 0.08 + 0.25);
+  });
+}
+
+function toggleMute() {
+  muted = !muted;
+  document.getElementById('muteBtn').textContent = muted ? '🔇' : '🔊';
+  if (masterGain) masterGain.gain.value = muted ? 0 : 0.35;
+  if (muted && 'speechSynthesis' in window) speechSynthesis.cancel();
+}
+
+// ======================== DRAWING FUNCTIONS ========================
+
+function drawSky() {
+  const grad = ctx.createLinearGradient(0, 0, 0, H * 0.65);
+  grad.addColorStop(0, '#4A90D9');
+  grad.addColorStop(0.5, '#87CEEB');
+  grad.addColorStop(1, '#B0E0E6');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H * 0.65);
+
+  // Sun
+  const sunX = W * 0.85;
+  const sunY = H * 0.12;
+  const sunGlow = ctx.createRadialGradient(sunX, sunY, 20, sunX, sunY, 80);
+  sunGlow.addColorStop(0, 'rgba(255,255,100,1)');
+  sunGlow.addColorStop(0.5, 'rgba(255,200,50,0.4)');
+  sunGlow.addColorStop(1, 'rgba(255,200,50,0)');
+  ctx.fillStyle = sunGlow;
+  ctx.fillRect(sunX - 80, sunY - 80, 160, 160);
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, 35, 0, Math.PI * 2);
+  ctx.fill();
+  // Sun rays
+  ctx.strokeStyle = '#FFD700';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 12; i++) {
+    const angle = (i / 12) * Math.PI * 2 + animFrame * 0.01;
+    ctx.beginPath();
+    ctx.moveTo(sunX + Math.cos(angle) * 40, sunY + Math.sin(angle) * 40);
+    ctx.lineTo(sunX + Math.cos(angle) * 55, sunY + Math.sin(angle) * 55);
+    ctx.stroke();
+  }
+}
+
+function drawClouds() {
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  const clouds = [
+    {x: 100, y: 60, s: 1}, {x: 400, y: 90, s: 0.8},
+    {x: 700, y: 50, s: 1.2}, {x: 1000, y: 80, s: 0.9},
+    {x: 1300, y: 70, s: 1.1}, {x: 1600, y: 55, s: 0.7}
+  ];
+  clouds.forEach(c => {
+    const cx = ((c.x - cloudOffset * 0.3) % (W + 200)) - 100;
+    ctx.beginPath();
+    ctx.arc(cx, c.y, 30 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 25 * c.s, c.y - 10 * c.s, 25 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 50 * c.s, c.y, 30 * c.s, 0, Math.PI * 2);
+    ctx.arc(cx + 25 * c.s, c.y + 5 * c.s, 20 * c.s, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawMountains() {
+  // Far mountains
+  ctx.fillStyle = '#6B8E7B';
+  ctx.beginPath();
+  ctx.moveTo(-50, H * 0.55);
+  for (let x = -50; x <= W + 50; x += 3) {
+    const mx = (x + worldOffset * 0.15) * 0.005;
+    const y = H * 0.55 - (Math.sin(mx) * 40 + Math.sin(mx * 2.3) * 25 + Math.sin(mx * 0.7) * 35);
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W + 50, H * 0.65);
+  ctx.lineTo(-50, H * 0.65);
+  ctx.fill();
+
+  // Near hills
+  ctx.fillStyle = '#7CB68E';
+  ctx.beginPath();
+  ctx.moveTo(-50, H * 0.6);
+  for (let x = -50; x <= W + 50; x += 3) {
+    const mx = (x + worldOffset * 0.3) * 0.008;
+    const y = H * 0.6 - (Math.sin(mx) * 25 + Math.sin(mx * 1.8) * 15);
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W + 50, H * 0.65);
+  ctx.lineTo(-50, H * 0.65);
+  ctx.fill();
+}
+
+function drawGround() {
+  // Grass
+  const grassGrad = ctx.createLinearGradient(0, H * 0.63, 0, H);
+  grassGrad.addColorStop(0, '#4CAF50');
+  grassGrad.addColorStop(0.3, '#388E3C');
+  grassGrad.addColorStop(1, '#2E7D32');
+  ctx.fillStyle = grassGrad;
+  ctx.fillRect(0, H * 0.63, W, H * 0.37);
+
+  // Road
+  ctx.fillStyle = '#555';
+  ctx.fillRect(0, H * 0.68, W, H * 0.14);
+  // Road lines
+  ctx.strokeStyle = '#FFD700';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([30, 20]);
+  ctx.lineDashOffset = -worldOffset;
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.75);
+  ctx.lineTo(W, H * 0.75);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Road edges
+  ctx.fillStyle = '#eee';
+  ctx.fillRect(0, H * 0.68, W, 3);
+  ctx.fillRect(0, H * 0.82 - 3, W, 3);
+
+  // Sidewalk
+  ctx.fillStyle = '#B0B0B0';
+  ctx.fillRect(0, H * 0.65, W, H * 0.03);
+}
+
+function drawBuildings() {
+  buildings.forEach(b => {
+    const bx = b.x - worldOffset * 0.8;
+    if (bx < -200 || bx > W + 200) return;
+    const by = H * 0.65 - b.h;
+
+    // Building body
+    ctx.fillStyle = b.color;
+    ctx.fillRect(bx, by, b.w, b.h);
+
+    // Building shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.fillRect(bx + b.w * 0.7, by, b.w * 0.3, b.h);
+
+    // Roof
+    if (b.roofType === 0) {
+      ctx.fillStyle = '#8B4513';
+      ctx.beginPath();
+      ctx.moveTo(bx - 5, by);
+      ctx.lineTo(bx + b.w / 2, by - 25);
+      ctx.lineTo(bx + b.w + 5, by);
+      ctx.fill();
+    } else if (b.roofType === 1) {
+      ctx.fillStyle = '#666';
+      ctx.fillRect(bx - 3, by - 8, b.w + 6, 10);
+    }
+
+    // Windows
+    const ww = b.w / (b.windows * 2 + 1);
+    const wh = (b.h - 20) / (b.floors * 2);
+    for (let f = 0; f < b.floors; f++) {
+      for (let w = 0; w < b.windows; w++) {
+        const wx = bx + ww + w * ww * 2;
+        const wy = by + 15 + f * wh * 2;
+        ctx.fillStyle = (Math.random() > 0.03) ? '#FFFFAA' : '#FFEB3B';
+        ctx.fillRect(wx, wy, ww * 0.8, wh * 0.7);
+        ctx.strokeStyle = '#555';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(wx, wy, ww * 0.8, wh * 0.7);
+      }
+    }
+
+    // Door
+    ctx.fillStyle = '#8B4513';
+    const dw = b.w * 0.15;
+    ctx.fillRect(bx + b.w / 2 - dw / 2, by + b.h - 30, dw, 30);
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    ctx.arc(bx + b.w / 2 + dw / 4, by + b.h - 15, 2, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function drawTrees() {
+  trees.forEach(t => {
+    const tx = t.x - worldOffset * 0.8;
+    if (tx < -60 || tx > W + 60) return;
+    const ty = H * 0.63;
+
+    // Trunk
+    ctx.fillStyle = '#8B6914';
+    ctx.fillRect(tx - 5, ty - t.size * 0.5, 10, t.size * 0.8);
+
+    // Leaves
+    if (t.type === 0) {
+      ctx.fillStyle = '#228B22';
+      ctx.beginPath();
+      ctx.arc(tx, ty - t.size * 0.8, t.size * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2E8B2E';
+      ctx.beginPath();
+      ctx.arc(tx + 8, ty - t.size * 0.9, t.size * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (t.type === 1) {
+      // Pine tree
+      ctx.fillStyle = '#1B5E20';
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - t.size * 1.5);
+      ctx.lineTo(tx - t.size * 0.5, ty - t.size * 0.3);
+      ctx.lineTo(tx + t.size * 0.5, ty - t.size * 0.3);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(tx, ty - t.size * 1.2);
+      ctx.lineTo(tx - t.size * 0.6, ty - t.size * 0.1);
+      ctx.lineTo(tx + t.size * 0.6, ty - t.size * 0.1);
+      ctx.fill();
+    } else {
+      // Bushy
+      ctx.fillStyle = '#2E7D32';
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(tx - 10 + i * 10, ty - t.size * 0.7 - i * 5, t.size * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  });
+}
+
+function drawBus(x, y) {
+  const bw = 260, bh = 100;
+  const bx = x, by = y - bh;
+
+  // Bus body shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.beginPath();
+  ctx.roundRect(bx + 8, by + 8, bw, bh, 12);
+  ctx.fill();
+
+  // Bus body
+  const busGrad = ctx.createLinearGradient(bx, by, bx, by + bh);
+  busGrad.addColorStop(0, '#FFD700');
+  busGrad.addColorStop(0.5, '#FFC107');
+  busGrad.addColorStop(1, '#FF9800');
+  ctx.fillStyle = busGrad;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 12);
+  ctx.fill();
+
+  // Bus stripe
+  ctx.fillStyle = '#FF5722';
+  ctx.fillRect(bx + 5, by + bh * 0.55, bw - 10, 8);
+
+  // Windows
+  ctx.fillStyle = '#E3F2FD';
+  const winY = by + 12;
+  const winH = bh * 0.35;
+  for (let i = 0; i < 5; i++) {
+    const wx = bx + 25 + i * 44;
+    ctx.beginPath();
+    ctx.roundRect(wx, winY, 35, winH, 5);
+    ctx.fill();
+    // Window glare
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.fillRect(wx + 2, winY + 2, 10, winH - 4);
+    ctx.fillStyle = '#E3F2FD';
+  }
+
+  // Front windshield
+  ctx.fillStyle = '#B3E5FC';
+  ctx.beginPath();
+  ctx.roundRect(bx + bw - 35, by + 8, 28, winH + 8, [0, 8, 8, 0]);
+  ctx.fill();
+
+  // Door
+  ctx.fillStyle = '#795548';
+  ctx.beginPath();
+  ctx.roundRect(bx + 8, by + bh * 0.4, 20, bh * 0.55, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#555';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(bx + 18, by + bh * 0.4);
+  ctx.lineTo(bx + 18, by + bh * 0.95);
+  ctx.stroke();
+
+  // Bus text
+  ctx.fillStyle = '#D32F2F';
+  ctx.font = 'bold 14px Comic Sans MS, cursive';
+  ctx.fillText('SCHOOL BUS', bx + 70, by + bh * 0.52);
+
+  // Headlights
+  ctx.fillStyle = '#FFEB3B';
+  ctx.beginPath();
+  ctx.arc(bx + bw - 5, by + bh * 0.65, 8, 0, Math.PI * 2);
+  ctx.fill();
+  if (honking) {
+    ctx.fillStyle = 'rgba(255,235,59,0.4)';
+    ctx.beginPath();
+    ctx.arc(bx + bw - 5, by + bh * 0.65, 15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Tail lights
+  ctx.fillStyle = '#F44336';
+  ctx.beginPath();
+  ctx.arc(bx + 5, by + bh * 0.65, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Wheels
+  const wheelR = 20;
+  const wheel1X = bx + 55;
+  const wheel2X = bx + bw - 55;
+  const wheelY = by + bh + 2;
+
+  [wheel1X, wheel2X].forEach(wx => {
+    // Tire
+    ctx.fillStyle = '#333';
+    ctx.beginPath();
+    ctx.arc(wx, wheelY, wheelR, 0, Math.PI * 2);
+    ctx.fill();
+    // Hub
+    ctx.fillStyle = '#999';
+    ctx.beginPath();
+    ctx.arc(wx, wheelY, wheelR * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    // Hub cap
+    ctx.fillStyle = '#CCC';
+    ctx.beginPath();
+    ctx.arc(wx, wheelY, wheelR * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    // Spokes
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 2;
+    for (let s = 0; s < 5; s++) {
+      const a = busWheelAngle + (s / 5) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(wx, wheelY);
+      ctx.lineTo(wx + Math.cos(a) * wheelR * 0.5, wheelY + Math.sin(a) * wheelR * 0.5);
+      ctx.stroke();
+    }
+  });
+
+  // Exhaust
+  if (phase === 'riding') {
+    for (let i = 0; i < 3; i++) {
+      const ex = bx - 10 - i * 15 - Math.random() * 8;
+      const ey = by + bh - 10 + Math.random() * 10;
+      ctx.fillStyle = `rgba(180,180,180,${0.3 - i * 0.1})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 6 + i * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Stop sign (side)
+  ctx.fillStyle = '#F44336';
+  ctx.beginPath();
+  const signX = bx + 2;
+  const signY = by + 25;
+  ctx.arc(signX, signY, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 7px Arial';
+  ctx.fillText('STOP', signX - 10, signY + 3);
+}
+
+function drawHanuma(x, y, onBus) {
+  ctx.save();
+  breathCycle += 0.05;
+  capeWave += 0.08;
+  const breathOff = Math.sin(breathCycle) * 2;
+  const scale = onBus ? 0.75 : 1;
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // === STRONG HANUMA CHARACTER ===
+
+  // Cape (flowing behind)
+  ctx.fillStyle = '#FF5722';
+  ctx.beginPath();
+  ctx.moveTo(-5, -55);
+  ctx.quadraticCurveTo(-30 + Math.sin(capeWave) * 10, -20, -25 + Math.sin(capeWave * 1.3) * 15, 10);
+  ctx.quadraticCurveTo(-15, 5, -8, -40);
+  ctx.fill();
+
+  // Tail (Hanuma's monkey tail)
+  ctx.strokeStyle = '#C67B30';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-8, -15);
+  ctx.quadraticCurveTo(-35, -25 + Math.sin(capeWave) * 8, -30, -45 + Math.sin(capeWave * 0.7) * 5);
+  ctx.quadraticCurveTo(-28, -55, -20, -52);
+  ctx.stroke();
+
+  // Legs (strong, thick)
+  ctx.fillStyle = '#C67B30';
+  const walkOff = hanumaWalking && !onBus ? Math.sin(animFrame * 0.15) * 12 : 0;
+  // Left leg
+  ctx.fillRect(-12, -5, 10, 30 + walkOff * 0.3);
+  // Right leg
+  ctx.fillRect(2, -5, 10, 30 - walkOff * 0.3);
+  // Feet
+  ctx.fillStyle = '#8B4513';
+  ctx.fillRect(-14, 22 + Math.max(0, walkOff * 0.3), 14, 6);
+  ctx.fillRect(0, 22 - Math.min(0, walkOff * 0.3), 14, 6);
+
+  // Body (muscular torso)
+  ctx.fillStyle = '#D4893F';
+  ctx.beginPath();
+  ctx.ellipse(0, -30 + breathOff * 0.3, 18, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chest muscles definition
+  ctx.strokeStyle = '#C07830';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(-5, -35, 8, 0.3, 2.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(5, -35, 8, 0.3, 2.8);
+  ctx.stroke();
+
+  // Golden armor/chest plate
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.moveTo(-12, -45);
+  ctx.lineTo(12, -45);
+  ctx.lineTo(15, -30);
+  ctx.lineTo(0, -25);
+  ctx.lineTo(-15, -30);
+  ctx.fill();
+  ctx.strokeStyle = '#DAA520';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Arms (muscular)
+  ctx.fillStyle = '#C67B30';
+  const armWave = waving ? Math.sin(animFrame * 0.3) * 30 : 0;
+  // Left arm
+  ctx.save();
+  ctx.translate(-18, -42);
+  ctx.rotate(-0.3);
+  ctx.fillRect(-5, 0, 12, 30);
+  // Left bicep bulge
+  ctx.beginPath();
+  ctx.ellipse(1, 10, 8, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Right arm (waves if waving)
+  ctx.save();
+  ctx.translate(18, -42);
+  if (waving) {
+    ctx.rotate(-1.5 + Math.sin(animFrame * 0.3) * 0.5);
+  } else {
+    ctx.rotate(0.3);
+  }
+  ctx.fillRect(-5, 0, 12, 30);
+  // Right bicep bulge
+  ctx.beginPath();
+  ctx.ellipse(1, 10, 8, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Hand
+  ctx.fillStyle = '#D4893F';
+  ctx.beginPath();
+  ctx.arc(1, 32, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Left hand
+  ctx.fillStyle = '#D4893F';
+  ctx.save();
+  ctx.translate(-18, -42);
+  ctx.rotate(-0.3);
+  ctx.beginPath();
+  ctx.arc(1, 32, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Mace (Gada) in left hand
+  ctx.save();
+  ctx.translate(-28, -18);
+  ctx.rotate(-0.5);
+  ctx.fillStyle = '#8B8000';
+  ctx.fillRect(-2, -35, 4, 40);
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.arc(0, -38, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#DAA520';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Mace spikes
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.fillStyle = '#DAA520';
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 12, -38 + Math.sin(a) * 12, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Head
+  ctx.fillStyle = '#D4893F';
+  ctx.beginPath();
+  ctx.arc(0, -62, 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Face features - monkey face
+  ctx.fillStyle = '#E8A860';
+  ctx.beginPath();
+  ctx.ellipse(0, -58, 10, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.ellipse(-6, -65, 5, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(6, -65, 5, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Pupils
+  ctx.fillStyle = '#333';
+  ctx.beginPath();
+  ctx.arc(-5, -65, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(7, -65, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye shine
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(-4, -66, 1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(8, -66, 1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Nose
+  ctx.fillStyle = '#C07830';
+  ctx.beginPath();
+  ctx.ellipse(0, -60, 3, 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Mouth (smile)
+  ctx.strokeStyle = '#8B4513';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, -56, 6, 0.2, Math.PI - 0.2);
+  ctx.stroke();
+
+  // Crown / headpiece (golden)
+  ctx.fillStyle = '#FFD700';
+  ctx.beginPath();
+  ctx.moveTo(-14, -72);
+  ctx.lineTo(-10, -82);
+  ctx.lineTo(-4, -74);
+  ctx.lineTo(0, -85);
+  ctx.lineTo(4, -74);
+  ctx.lineTo(10, -82);
+  ctx.lineTo(14, -72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#DAA520';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Crown jewel
+  ctx.fillStyle = '#E53935';
+  ctx.beginPath();
+  ctx.arc(0, -78, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ears
+  ctx.fillStyle = '#C67B30';
+  ctx.beginPath();
+  ctx.ellipse(-16, -62, 5, 7, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(16, -62, 5, 7, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  // Inner ears
+  ctx.fillStyle = '#E8A860';
+  ctx.beginPath();
+  ctx.ellipse(-16, -62, 3, 4, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(16, -62, 3, 4, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Name tag
+  if (!onBus) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.beginPath();
+    ctx.roundRect(-28, -100, 56, 18, 8);
+    ctx.fill();
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 11px Comic Sans MS, cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText('HANUMA', 0, -87);
+    ctx.textAlign = 'start';
+  }
+
+  // Glow effect around Hanuma (divine aura)
+  if (phase === 'riding') {
+    ctx.strokeStyle = `rgba(255,215,0,${0.2 + Math.sin(animFrame * 0.05) * 0.15})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, -35, 30 + Math.sin(animFrame * 0.08) * 5, 55 + Math.sin(animFrame * 0.06) * 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawStars() {
+  stars.forEach(s => {
+    if (s.collected) return;
+    const sx = s.x - worldOffset;
+    if (sx < -30 || sx > W + 30) return;
+    const sy = s.y + Math.sin(animFrame * 0.05 + s.bobPhase) * 8;
+
+    // Star glow
+    ctx.fillStyle = 'rgba(255,215,0,0.3)';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Star shape
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 4 * Math.PI / 5) - Math.PI / 2;
+      const r = 12;
+      if (i === 0) ctx.moveTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+      else ctx.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Check collision with bus
+    if (phase === 'riding') {
+      const busMid = busX + 130;
+      if (Math.abs(sx - busMid) < 140 && Math.abs(sy - (busY - 50)) < 80) {
+        s.collected = true;
+        score++;
+        document.getElementById('scoreText').textContent = `⭐ Stars: ${score}`;
+        addSparkle(sx, sy);
+        playStarSound();
+      }
+    }
+  });
+}
+
+function addSparkle(x, y) {
+  for (let i = 0; i < 8; i++) {
+    sparkles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6 - 2,
+      life: 30,
+      color: ['#FFD700', '#FF6B35', '#FF4500', '#FFEB3B'][Math.floor(Math.random()*4)]
+    });
+  }
+}
+
+function drawSparkles() {
+  sparkles.forEach((sp, i) => {
+    sp.x += sp.vx;
+    sp.y += sp.vy;
+    sp.vy += 0.15;
+    sp.life--;
+    if (sp.life <= 0) { sparkles.splice(i, 1); return; }
+    ctx.fillStyle = sp.color;
+    ctx.globalAlpha = sp.life / 30;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+}
+
+function drawHonkEffect() {
+  if (!honking) return;
+  const hx = busX + 270;
+  const hy = busY - 50;
+  ctx.font = 'bold 28px Comic Sans MS, cursive';
+  ctx.fillStyle = `rgba(255,69,0,${0.5 + Math.sin(animFrame * 0.3) * 0.3})`;
+  ctx.fillText('HONK!', hx, hy - 20 + Math.sin(animFrame * 0.2) * 5);
+  ctx.fillText('HONK!', hx + 15, hy + 10 + Math.cos(animFrame * 0.25) * 5);
+}
+
+// ======================== GAME LOOP ========================
+
+function update() {
+  animFrame++;
+  busWheelAngle += busSpeed * 0.05;
+
+  if (phase === 'hanuma-walk') {
+    // Hanuma walks toward bus stop
+    if (hanumaX < W * 0.35) {
+      hanumaX += 2;
+    }
+    // Bus arrives
+    if (busX < W * 0.3) {
+      busX += 3;
+    } else if (hanumaX >= W * 0.35) {
+      phase = 'boarding';
+      hanumaWalking = false;
+    }
+  } else if (phase === 'boarding') {
+    // Hanuma moves onto bus door
+    const targetX = busX + 18;
+    const targetY = busY - 30;
+    const dx = targetX - hanumaX;
+    const dy = targetY - hanumaY;
+    hanumaX += dx * 0.05;
+    hanumaY += dy * 0.05;
+    if (Math.abs(dx) < 5 && Math.abs(dy) < 5) {
+      hanumaOnBus = true;
+      phase = 'riding';
+      playMelodyLoop();
+    }
+  } else if (phase === 'riding') {
+    const speed = fastMode ? 5 : 2.5;
+    busSpeed = speed;
+    worldOffset += speed;
+    cloudOffset += speed * 0.3;
+    busX = W * 0.3; // keep bus centered-ish
+    hanumaX = busX + 60;
+    hanumaY = busY - 50;
+
+    // Bus bounce
+    busY = H * 0.78 + Math.sin(animFrame * 0.1) * 2;
+  }
+
+  if (waving) {
+    waveTimer--;
+    if (waveTimer <= 0) waving = false;
+  }
+  if (honking) {
+    honkTimer--;
+    if (honkTimer <= 0) honking = false;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  drawSky();
+  drawClouds();
+  drawMountains();
+  drawGround();
+  drawBuildings();
+  drawTrees();
+  drawStars();
+
+  if (phase === 'hanuma-walk') {
+    drawBus(busX, busY);
+    drawHanuma(hanumaX, hanumaY, false);
+  } else if (phase === 'boarding') {
+    drawBus(busX, busY);
+    drawHanuma(hanumaX, hanumaY, false);
+  } else if (phase === 'riding') {
+    drawBus(busX, busY);
+    // Draw Hanuma clipped inside a bus window
+    ctx.save();
+    const clipWinX = busX + 113;
+    const clipWinY = busY - 100 + 12;
+    const clipWinW = 35;
+    const clipWinH = 35;
+    ctx.beginPath();
+    ctx.roundRect(clipWinX, clipWinY, clipWinW, clipWinH, 5);
+    ctx.clip();
+    drawHanuma(busX + 130, busY - 30, true);
+    ctx.restore();
+    // Redraw just that window frame on top
+    ctx.strokeStyle = '#FFC107';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(clipWinX, clipWinY, clipWinW, clipWinH, 5);
+    ctx.stroke();
+    drawHonkEffect();
+  }
+
+  drawSparkles();
+}
+
+function gameLoop() {
+  if (!gameStarted) return;
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+// ======================== CONTROLS ========================
+
+function startGame() {
+  initAudio();
+  gameStarted = true;
+  initWorld();
+  busX = -300;
+  hanumaX = -50;
+
+  const ss = document.getElementById('startScreen');
+  ss.style.opacity = '0';
+  setTimeout(() => { ss.style.display = 'none'; }, 800);
+  document.getElementById('hud').style.display = 'block';
+  document.getElementById('muteBtn').style.display = 'block';
+  document.getElementById('controls').style.display = 'flex';
+
+  gameLoop();
+}
+
+function honkHorn() {
+  honking = true;
+  honkTimer = 30;
+  playHonk();
+}
+
+function hanumaWave() {
+  waving = true;
+  waveTimer = 60;
+}
+
+function toggleSpeed() {
+  fastMode = !fastMode;
+  document.getElementById('speedBtn').textContent = fastMode ? '🐢 Slow Down' : '🏃 Speed Up!';
+}
+
+// Keyboard controls
+document.addEventListener('keydown', (e) => {
+  if (!gameStarted) return;
+  if (e.key === 'h' || e.key === 'H') honkHorn();
+  if (e.key === 'w' || e.key === 'W') hanumaWave();
+  if (e.key === ' ' || e.key === 's' || e.key === 'S') toggleSpeed();
+  if (e.key === 'm' || e.key === 'M') toggleMute();
+});
+  </script>
+</body>
+</html>
